@@ -1,0 +1,86 @@
+services:
+
+  postgres:
+    image: postgres:17
+    container_name: money-transfer-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: money_transfer
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d money_transfer"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    container_name: money-transfer-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: money-transfer-api
+    restart: unless-stopped
+    environment:
+      APP_ENV: development
+      APP_NAME: money-transfer
+      HTTP_PORT: 8080
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/money_transfer?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: change-me
+      ACCESS_TOKEN_TTL: 15m
+      REFRESH_TOKEN_TTL: 720h
+      RATE_LIMIT_ENABLED: "true"
+      RATE_LIMIT_FAIL_OPEN: "true"
+      LOG_LEVEL: info
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: money-transfer-worker
+    restart: unless-stopped
+    command: ["/app/worker"]
+    environment:
+      APP_ENV: development
+      APP_NAME: money-transfer-worker
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/money_transfer?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:
